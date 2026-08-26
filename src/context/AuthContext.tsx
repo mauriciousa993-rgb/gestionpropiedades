@@ -12,7 +12,6 @@ interface AuthState {
   session: Session | null
   loading: boolean
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
-  signUp: (email: string, password: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
 }
 
@@ -38,17 +37,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error ? traducirError(error.message) : null }
   }
 
-  async function signUp(email: string, password: string) {
-    const { error } = await supabase.auth.signUp({ email, password })
-    return { error: error ? traducirError(error.message) : null }
-  }
-
   async function signOut() {
     await supabase.auth.signOut()
   }
 
   return (
-    <AuthContext.Provider value={{ session, loading, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ session, loading, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   )
@@ -64,9 +58,11 @@ export function useAuth(): AuthState {
 function traducirError(msg: string): string {
   const m = msg.toLowerCase()
   if (m.includes('invalid login credentials')) return 'Correo o contraseña incorrectos.'
-  if (m.includes('user already registered')) return 'Ya existe una cuenta con ese correo.'
-  if (m.includes('password should be at least'))
-    return 'La contraseña debe tener al menos 6 caracteres.'
   if (m.includes('email not confirmed')) return 'Debes confirmar tu correo antes de entrar.'
+  // Supabase corta los intentos repetidos desde la misma IP.
+  if (m.includes('rate limit') || m.includes('too many requests'))
+    return 'Demasiados intentos. Espera un momento y vuelve a probar.'
+  if (m.includes('failed to fetch') || m.includes('networkerror'))
+    return 'No se pudo conectar con el servidor. Revisa tu conexión.'
   return msg
 }
