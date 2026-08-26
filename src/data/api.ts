@@ -161,6 +161,14 @@ export async function createPayment(values: Partial<Payment>): Promise<Payment> 
   return data
 }
 
+// Alta en bloque de los cobros de un mes: una sola llamada en vez de una por
+// inquilino. El owner_id lo pone la base de datos con su default.
+export async function createPayments(values: Partial<Payment>[]): Promise<void> {
+  if (values.length === 0) return
+  const { error } = await supabase.from('payments').insert(values)
+  if (error) throw error
+}
+
 export async function updatePayment(id: string, values: Partial<Payment>): Promise<Payment> {
   const { data, error } = await supabase
     .from('payments')

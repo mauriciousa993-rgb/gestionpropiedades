@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Card, EmptyState, Spinner } from '../components/ui'
-import { listExpenses, listPayments, listProperties, listTenants } from '../data/api'
+import {
+  listExpenses,
+  listPayments,
+  listProperties,
+  listRooms,
+  listTenants,
+} from '../data/api'
 import { currentPeriod, formatDate, formatMoney, formatPeriod } from '../lib/format'
-import type { Expense, Payment, Property, Tenant } from '../lib/types'
+import { portfolioIncome } from '../lib/income'
+import type { Expense, Payment, Property, Room, Tenant } from '../lib/types'
 
 interface Stat {
   label: string
@@ -14,6 +21,7 @@ interface Stat {
 
 export default function Dashboard() {
   const [properties, setProperties] = useState<Property[]>([])
+  const [rooms, setRooms] = useState<Room[]>([])
   const [tenants, setTenants] = useState<Tenant[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
@@ -21,9 +29,16 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    Promise.all([listProperties(), listTenants(), listPayments(), listExpenses()])
-      .then(([p, t, pay, exp]) => {
+    Promise.all([
+      listProperties(),
+      listRooms(),
+      listTenants(),
+      listPayments(),
+      listExpenses(),
+    ])
+      .then(([p, r, t, pay, exp]) => {
         setProperties(p)
+        setRooms(r)
         setTenants(t)
         setPayments(pay)
         setExpenses(exp)
@@ -50,7 +65,26 @@ export default function Dashboard() {
       .reduce((s, e) => s + Number(e.amount), 0)
     const beneficio = cobrado - gastos
     const activos = tenants.filter((t) => t.status === 'activo').length
+    // Lo que deberia entrar al mes si todo estuviera alquilado, y lo que
+    // cubren los inquilinos que hay ahora mismo.
+    const { estimated, occupied } = portfolioIncome(properties, rooms, tenants)
+    const ocupacion = estimated > 0 ? Math.round((occupied / estimated) * 100) : 0
     return [
+      {
+        label: 'Ingreso estimado / mes',
+        value: formatMoney(estimated),
+        tone: 'brand',
+      },
+      {
+        label: 'Cubierto por inquilinos',
+        value: formatMoney(occupied),
+        tone: ocupacion === 100 ? 'green' : 'amber',
+      },
+      {
+        label: 'Ocupación',
+        value: estimated > 0 ? `${ocupacion}%` : '—',
+        tone: ocupacion === 100 ? 'green' : 'amber',
+      },
       {
         label: `Ingresos · ${formatPeriod(period)}`,
         value: formatMoney(cobrado),
@@ -82,7 +116,7 @@ export default function Dashboard() {
         tone: 'ink',
       },
     ]
-  }, [payments, expenses, tenants, properties, period])
+  }, [payments, expenses, tenants, properties, rooms, period])
 
   const pendientes = useMemo(
     () =>
