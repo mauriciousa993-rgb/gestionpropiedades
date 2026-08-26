@@ -8,6 +8,7 @@ import Properties from './pages/Properties'
 import PropertyDetail from './pages/PropertyDetail'
 import Tenants from './pages/Tenants'
 import Payments from './pages/Payments'
+import Calendar from './pages/Calendar'
 import Services from './pages/Services'
 import Expenses from './pages/Expenses'
 
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="/propiedades/:id" element={<PropertyDetail />} />
         <Route path="/inquilinos" element={<Tenants />} />
         <Route path="/pagos" element={<Payments />} />
+        <Route path="/calendario" element={<Calendar />} />
         <Route path="/servicios" element={<Services />} />
         <Route path="/gastos" element={<Expenses />} />
       </Route>

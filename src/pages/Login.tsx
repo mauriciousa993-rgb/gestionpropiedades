@@ -2,29 +2,22 @@ import { useState, type FormEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { Button, Field, Input } from '../components/ui'
 
+// El registro está cerrado: las cuentas se crean desde el panel de Supabase
+// (Authentication → Users → Add user). Aquí solo se entra.
 export default function Login() {
-  const { signIn, signUp } = useAuth()
-  const [mode, setMode] = useState<'entrar' | 'crear'>('entrar')
+  const { signIn } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [info, setInfo] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     setError(null)
-    setInfo(null)
     setLoading(true)
-    const fn = mode === 'entrar' ? signIn : signUp
-    const { error } = await fn(email.trim(), password)
+    const { error } = await signIn(email.trim(), password)
     setLoading(false)
-    if (error) {
-      setError(error)
-    } else if (mode === 'crear') {
-      setInfo('Cuenta creada. Ya puedes iniciar sesión.')
-      setMode('entrar')
-    }
+    if (error) setError(error)
   }
 
   return (
@@ -35,15 +28,10 @@ export default function Login() {
             RP
           </span>
           <h1 className="mt-4 text-2xl font-bold text-white">Gestión de Propiedades</h1>
-          <p className="mt-1 text-sm text-brand-200">
-            {mode === 'entrar' ? 'Entra a tu cuenta' : 'Crea tu cuenta'}
-          </p>
+          <p className="mt-1 text-sm text-brand-200">Entra a tu cuenta</p>
         </div>
 
-        <form
-          onSubmit={onSubmit}
-          className="space-y-4 rounded-2xl bg-white p-6 shadow-xl"
-        >
+        <form onSubmit={onSubmit} className="space-y-4 rounded-2xl bg-white p-6 shadow-xl">
           <Field label="Correo electrónico">
             <Input
               type="email"
@@ -54,12 +42,11 @@ export default function Login() {
               placeholder="tu@correo.com"
             />
           </Field>
-          <Field label="Contraseña" hint="Mínimo 6 caracteres">
+          <Field label="Contraseña">
             <Input
               type="password"
               required
-              minLength={6}
-              autoComplete={mode === 'entrar' ? 'current-password' : 'new-password'}
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -69,27 +56,13 @@ export default function Login() {
           {error && (
             <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
           )}
-          {info && (
-            <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">{info}</p>
-          )}
 
           <Button type="submit" disabled={loading} className="w-full">
-            {loading ? 'Un momento…' : mode === 'entrar' ? 'Entrar' : 'Crear cuenta'}
+            {loading ? 'Un momento…' : 'Entrar'}
           </Button>
 
-          <p className="text-center text-sm text-gray-500">
-            {mode === 'entrar' ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}{' '}
-            <button
-              type="button"
-              onClick={() => {
-                setMode(mode === 'entrar' ? 'crear' : 'entrar')
-                setError(null)
-                setInfo(null)
-              }}
-              className="font-medium text-brand-600 hover:underline"
-            >
-              {mode === 'entrar' ? 'Crear una' : 'Entrar'}
-            </button>
+          <p className="text-center text-xs text-gray-500">
+            ¿Necesitas acceso? Pide una cuenta al administrador.
           </p>
         </form>
       </div>

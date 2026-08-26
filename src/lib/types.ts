@@ -39,6 +39,8 @@ export interface Tenant {
   property_id: string | null
   room_id: string | null
   status: TenantStatus
+  // Día del mes en que le toca pagar (1-31).
+  payment_day: number
   created_at: string
 }
 

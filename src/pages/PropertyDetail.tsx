@@ -10,16 +10,19 @@ import {
   Modal,
   Spinner,
 } from '../components/ui'
+import PropertyFormModal from '../components/PropertyFormModal'
 import {
   createRoom,
   deleteProperty,
   deleteRoom,
   getProperty,
+  updateRoom,
   listPayments,
   listRooms,
   listTenants,
 } from '../data/api'
 import { currentPeriod, formatMoney, formatPeriod } from '../lib/format'
+import { estimatedIncome, occupiedIncome } from '../lib/income'
 import type { Payment, Property, Room, Tenant } from '../lib/types'
 
 export default function PropertyDetail() {
@@ -32,6 +35,8 @@ export default function PropertyDetail() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [roomModal, setRoomModal] = useState(false)
+  const [editModal, setEditModal] = useState(false)
+  const [editingRoom, setEditingRoom] = useState<Room | null>(null)
 
   async function load() {
     if (!id) return
@@ -91,6 +96,11 @@ export default function PropertyDetail() {
     (t) => t.property_id === property.id && !t.room_id && t.status === 'activo',
   )
 
+  const estimado = estimatedIncome(property, rooms)
+  const ocupado = occupiedIncome(property, rooms, tenants)
+  const vacante = estimado - ocupado
+  const sinImporte = rooms.filter((r) => r.monthly_rent == null).length
+
   const period = currentPeriod()
   // ¿Este inquilino tiene un pago marcado como "pagado" en el mes actual?
   const haPagado = (tenantId: string) =>
@@ -110,6 +120,9 @@ export default function PropertyDetail() {
           {property.address && <p className="text-sm text-gray-500">{property.address}</p>}
         </div>
         <div className="flex gap-2">
+          <Button variant="secondary" onClick={() => setEditModal(true)}>
+            Editar
+          </Button>
           <Button variant="danger" onClick={onDeleteProperty}>
             Eliminar
           </Button>
@@ -124,10 +137,28 @@ export default function PropertyDetail() {
           </Info>
           <Info label="Habitaciones">{property.bedrooms}</Info>
           <Info label="Baños">{property.bathrooms}</Info>
-          {property.rental_type === 'completa' && (
-            <Info label="Alquiler / mes">{formatMoney(property.monthly_rent)}</Info>
+          <Info label="Ingreso estimado">
+            {formatMoney(estimado)}
+            <span className="text-sm font-normal text-gray-500"> / mes</span>
+          </Info>
+        </div>
+        <div className="mt-4 flex flex-wrap items-baseline gap-x-2 border-t border-gray-100 pt-4 text-sm">
+          <span className="text-gray-500">Ocupado ahora:</span>
+          <span className="font-medium text-ink-900">{formatMoney(ocupado)} / mes</span>
+          {vacante > 0 && (
+            <span className="text-amber-600">
+              · {formatMoney(vacante)} / mes sin cubrir
+            </span>
           )}
         </div>
+        {sinImporte > 0 && (
+          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            {sinImporte === 1
+              ? '1 habitación no tiene alquiler asignado, así que no suma al ingreso estimado.'
+              : `${sinImporte} habitaciones no tienen alquiler asignado, así que no suman al ingreso estimado.`}{' '}
+            Edítalas para completarlo.
+          </p>
+        )}
         {property.notes && (
           <div className="mt-4 border-t border-gray-100 pt-4">
             <div className="text-xs font-medium uppercase tracking-wide text-gray-500">
@@ -143,7 +174,14 @@ export default function PropertyDetail() {
         <div>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold text-ink-900">Habitaciones</h2>
-            <Button onClick={() => setRoomModal(true)}>+ Añadir habitación</Button>
+            <Button
+              onClick={() => {
+                setEditingRoom(null)
+                setRoomModal(true)
+              }}
+            >
+              + Añadir habitación
+            </Button>
           </div>
           {rooms.length === 0 ? (
             <EmptyState
@@ -196,12 +234,21 @@ export default function PropertyDetail() {
                           </p>
                         </div>
                       )}
-                      <div className="mt-2 text-right">
+                      <div className="mt-2 flex justify-end gap-3">
+                        <button
+                          onClick={() => {
+                            setEditingRoom(room)
+                            setRoomModal(true)
+                          }}
+                          className="text-xs text-brand-600 hover:underline"
+                        >
+                          Editar
+                        </button>
                         <button
                           onClick={() => onDeleteRoom(room)}
                           className="text-xs text-red-600 hover:underline"
                         >
-                          Eliminar habitación
+                          Eliminar
                         </button>
                       </div>
                     </div>
@@ -239,9 +286,20 @@ export default function PropertyDetail() {
         </Card>
       )}
 
+      <PropertyFormModal
+        open={editModal}
+        property={property}
+        onClose={() => setEditModal(false)}
+        onSaved={() => {
+          setEditModal(false)
+          void load()
+        }}
+      />
+
       <RoomModal
         open={roomModal}
         propertyId={property.id}
+        room={editingRoom}
         onClose={() => setRoomModal(false)}
         onSaved={() => {
           setRoomModal(false)
@@ -272,11 +330,13 @@ function Info({ label, children }: { label: string; children: ReactNode }) {
 function RoomModal({
   open,
   propertyId,
+  room,
   onClose,
   onSaved,
 }: {
   open: boolean
   propertyId: string
+  room?: Room | null
   onClose: () => void
   onSaved: () => void
 }) {
@@ -286,20 +346,27 @@ function RoomModal({
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
+  // Al abrir, cargamos la habitación que se edita (o vaciamos para una nueva).
+  useEffect(() => {
+    if (!open) return
+    setName(room?.name ?? '')
+    setArea(room?.area_m2 != null ? String(room.area_m2) : '')
+    setRent(room?.monthly_rent != null ? String(room.monthly_rent) : '')
+    setErr(null)
+  }, [open, room])
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     setSaving(true)
     setErr(null)
+    const values = {
+      name: name.trim(),
+      area_m2: area ? Number(area) : null,
+      monthly_rent: rent ? Number(rent) : null,
+    }
     try {
-      await createRoom({
-        property_id: propertyId,
-        name: name.trim(),
-        area_m2: area ? Number(area) : null,
-        monthly_rent: rent ? Number(rent) : null,
-      })
-      setName('')
-      setArea('')
-      setRent('')
+      if (room) await updateRoom(room.id, values)
+      else await createRoom({ property_id: propertyId, ...values })
       onSaved()
     } catch (e) {
       setErr((e as Error).message)
@@ -312,7 +379,7 @@ function RoomModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Nueva habitación"
+      title={room ? 'Editar habitación' : 'Nueva habitación'}
       footer={
         <>
           <Button variant="secondary" type="button" onClick={onClose}>
@@ -343,7 +410,7 @@ function RoomModal({
               onChange={(e) => setArea(e.target.value)}
             />
           </Field>
-          <Field label="Alquiler (€/mes)">
+          <Field label="Alquiler (€/mes)" hint="Sin importe no suma al ingreso estimado.">
             <Input
               type="number"
               min={0}

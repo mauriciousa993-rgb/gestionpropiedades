@@ -12,6 +12,7 @@ import {
 } from '../components/ui'
 import {
   createPayment,
+  createPayments,
   deletePayment,
   listPayments,
   listProperties,
@@ -19,7 +20,13 @@ import {
   listTenants,
   updatePayment,
 } from '../data/api'
-import { currentPeriod, formatDate, formatMoney, formatPeriod } from '../lib/format'
+import {
+  currentPeriod,
+  dueDateFor,
+  formatDate,
+  formatMoney,
+  formatPeriod,
+} from '../lib/format'
 import type { Payment, PaymentStatus, Property, Room, Tenant } from '../lib/types'
 
 function computeStatus(due: number, paid: number): PaymentStatus {
@@ -38,6 +45,7 @@ export default function Payments() {
   const [period, setPeriod] = useState(currentPeriod())
   const [creating, setCreating] = useState(false)
   const [collecting, setCollecting] = useState<Payment | null>(null)
+  const [generating, setGenerating] = useState(false)
 
   async function load() {
     try {
@@ -100,6 +108,9 @@ export default function Payments() {
             onChange={(e) => setPeriod(e.target.value)}
             className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-200"
           />
+          <Button variant="secondary" onClick={() => setGenerating(true)}>
+            ⚡ Generar cobros
+          </Button>
           <Button onClick={() => setCreating(true)}>+ Registrar cobro</Button>
         </div>
       </div>
@@ -129,8 +140,15 @@ export default function Payments() {
         <EmptyState
           icon="💶"
           title={`Sin cobros en ${formatPeriod(period)}`}
-          description="Registra un cobro para empezar a llevar el control de este mes."
-          action={<Button onClick={() => setCreating(true)}>+ Registrar cobro</Button>}
+          description="Genera de golpe los cobros de todos tus inquilinos activos, o registra uno suelto."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => setGenerating(true)}>⚡ Generar cobros del mes</Button>
+              <Button variant="secondary" onClick={() => setCreating(true)}>
+                + Registrar cobro
+              </Button>
+            </div>
+          }
         />
       ) : (
         <Card className="divide-y divide-gray-100">
@@ -203,6 +221,21 @@ export default function Payments() {
           onClose={() => setCreating(false)}
           onSaved={() => {
             setCreating(false)
+            void load()
+          }}
+        />
+      )}
+
+      {generating && (
+        <GeneratePaymentsModal
+          period={period}
+          tenants={tenants.filter((t) => t.status === 'activo')}
+          properties={properties}
+          rooms={rooms}
+          payments={payments}
+          onClose={() => setGenerating(false)}
+          onSaved={() => {
+            setGenerating(false)
             void load()
           }}
         />
@@ -434,6 +467,194 @@ function CollectModal({
         </Field>
         {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
       </form>
+    </Modal>
+  )
+}
+
+/* ---------- Generar de golpe los cobros de un mes ---------- */
+
+interface DraftRow {
+  tenantId: string
+  name: string
+  place: string
+  shared: boolean
+  amount: string
+  include: boolean
+  dueDate: string
+}
+
+function GeneratePaymentsModal({
+  period,
+  tenants,
+  properties,
+  rooms,
+  payments,
+  onClose,
+  onSaved,
+}: {
+  period: string
+  tenants: Tenant[]
+  properties: Property[]
+  rooms: Room[]
+  payments: Payment[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  // Inquilinos que ya tienen un cobro de este mes: no se vuelven a crear.
+  const yaTienen = useMemo(
+    () => new Set(payments.filter((p) => p.period === period).map((p) => p.tenant_id)),
+    [payments, period],
+  )
+  const pendientes = useMemo(
+    () => tenants.filter((t) => !yaTienen.has(t.id)),
+    [tenants, yaTienen],
+  )
+
+  const [rows, setRows] = useState<DraftRow[]>(() =>
+    pendientes.map((t) => {
+      const room = t.room_id ? rooms.find((r) => r.id === t.room_id) : undefined
+      const property = t.property_id
+        ? properties.find((p) => p.id === t.property_id)
+        : undefined
+      // En una habitación compartida el alquiler se reparte entre quienes la
+      // ocupan; el importe queda editable por si el reparto no es a partes
+      // iguales.
+      const ocupantes = room
+        ? tenants.filter((x) => x.room_id === room.id).length || 1
+        : 1
+      const base = room ? Number(room.monthly_rent ?? 0) : Number(property?.monthly_rent ?? 0)
+      const importe = base > 0 ? base / ocupantes : 0
+      return {
+        tenantId: t.id,
+        name: t.full_name,
+        place: [property?.name, room?.name].filter(Boolean).join(' · ') || 'Sin asignar',
+        shared: ocupantes > 1,
+        amount: importe > 0 ? String(Math.round(importe * 100) / 100) : '',
+        include: importe > 0,
+        dueDate: dueDateFor(period, t.payment_day),
+      }
+    }),
+  )
+
+  function setRow(tenantId: string, patch: Partial<DraftRow>) {
+    setRows((rs) => rs.map((r) => (r.tenantId === tenantId ? { ...r, ...patch } : r)))
+  }
+
+  const seleccionados = rows.filter((r) => r.include)
+  const total = seleccionados.reduce((s, r) => s + (Number(r.amount) || 0), 0)
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    setErr(null)
+    try {
+      await createPayments(
+        seleccionados.map((r) => {
+          const t = tenants.find((x) => x.id === r.tenantId)
+          return {
+            tenant_id: r.tenantId,
+            property_id: t?.property_id ?? null,
+            room_id: t?.room_id ?? null,
+            period,
+            due_date: r.dueDate,
+            amount_due: Number(r.amount) || 0,
+            amount_paid: 0,
+            status: 'pendiente' as PaymentStatus,
+          }
+        }),
+      )
+      onSaved()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Generar cobros de ${formatPeriod(period)}`}
+      footer={
+        <>
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button form="form-generar" type="submit" disabled={saving || seleccionados.length === 0}>
+            {saving
+              ? 'Creando…'
+              : `Crear ${seleccionados.length} ${seleccionados.length === 1 ? 'cobro' : 'cobros'}`}
+          </Button>
+        </>
+      }
+    >
+      {pendientes.length === 0 ? (
+        <EmptyState
+          icon="✅"
+          title="Ya están todos"
+          description={`Todos tus inquilinos activos tienen su cobro de ${formatPeriod(period)}.`}
+        />
+      ) : (
+        <form id="form-generar" onSubmit={onSubmit} className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <p className="text-sm text-gray-500">
+              Cada cobro vence el día de pago del inquilino.
+            </p>
+            <div className="text-right text-sm">
+              <div className="text-gray-500">Total a generar</div>
+              <div className="text-lg font-bold text-ink-900">{formatMoney(total)}</div>
+            </div>
+          </div>
+
+          {yaTienen.size > 0 && (
+            <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+              {yaTienen.size} {yaTienen.size === 1 ? 'inquilino ya tiene' : 'inquilinos ya tienen'}{' '}
+              cobro de este mes y no se {yaTienen.size === 1 ? 'repite' : 'repiten'}.
+            </p>
+          )}
+
+          <div className="divide-y divide-gray-100 rounded-lg border border-gray-200">
+            {rows.map((r) => (
+              <div key={r.tenantId} className="flex items-center gap-3 px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={r.include}
+                  onChange={(e) => setRow(r.tenantId, { include: e.target.checked })}
+                  className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-200"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-ink-900">{r.name}</div>
+                  <div className="truncate text-xs text-gray-500">
+                    {r.place}
+                    {r.shared && ' · compartida'} · vence {formatDate(r.dueDate)}
+                  </div>
+                </div>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={r.amount}
+                  onChange={(e) => setRow(r.tenantId, { amount: e.target.value })}
+                  placeholder="0"
+                  className="w-28"
+                />
+              </div>
+            ))}
+          </div>
+
+          <p className="text-xs text-gray-500">
+            Los importes salen del alquiler de la habitación o del piso, repartidos entre quienes
+            comparten habitación. Ajusta el que no cuadre; los que están en blanco vienen sin
+            alquiler asignado.
+          </p>
+
+          {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
+        </form>
+      )}
     </Modal>
   )
 }
