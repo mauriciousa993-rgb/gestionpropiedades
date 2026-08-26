@@ -59,6 +59,9 @@ create table if not exists public.tenants (
   room_id         uuid references public.rooms (id) on delete set null,
   status          text not null default 'activo'
                   check (status in ('activo', 'inactivo')),
+  -- Día del mes en que le toca pagar; alimenta el calendario de cobros.
+  payment_day     smallint not null default 1
+                  check (payment_day between 1 and 31),
   created_at      timestamptz not null default now()
 );
 
