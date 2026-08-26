@@ -40,6 +40,18 @@ export default function Layout() {
     </nav>
   )
 
+  const cuenta = (
+    <div>
+      <div className="truncate px-2 text-xs text-brand-200">{session?.user.email}</div>
+      <button
+        onClick={signOut}
+        className="mt-2 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-brand-100 hover:bg-ink-700 hover:text-white"
+      >
+        <span>🚪</span> Cerrar sesión
+      </button>
+    </div>
+  )
+
   return (
     <div className="min-h-full">
       {/* Barra superior (móvil) */}
@@ -57,7 +69,10 @@ export default function Layout() {
 
       {/* Menú desplegable móvil */}
       {openMobile && (
-        <div className="border-b border-ink-700 bg-ink-900 px-4 py-3 lg:hidden">{links}</div>
+        <div className="border-b border-ink-700 bg-ink-900 px-4 py-3 lg:hidden">
+          {links}
+          <div className="mt-3 border-t border-ink-700 pt-3">{cuenta}</div>
+        </div>
       )}
 
       <div className="lg:flex">
@@ -73,15 +88,7 @@ export default function Layout() {
             </div>
           </div>
           {links}
-          <div className="mt-auto border-t border-ink-700 pt-4">
-            <div className="truncate px-2 text-xs text-brand-200">{session?.user.email}</div>
-            <button
-              onClick={signOut}
-              className="mt-2 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-brand-100 hover:bg-ink-700 hover:text-white"
-            >
-              <span>🚪</span> Cerrar sesión
-            </button>
-          </div>
+          <div className="mt-auto border-t border-ink-700 pt-4">{cuenta}</div>
         </aside>
 
         {/* Contenido */}
