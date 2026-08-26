@@ -32,6 +32,21 @@ Abre http://localhost:5173 y crea tu cuenta en la pantalla de acceso.
 Las claves de Supabase están en `.env.local` (no se sube al control de versiones).
 Usa `.env.example` como plantilla si necesitas recrearlo.
 
+## Base de datos
+
+El esquema completo (tablas, RLS, políticas, índices y el bucket de recibos)
+está versionado en `supabase/schema.sql`. Ejecutarlo sobre un proyecto
+Supabase vacío deja la base lista para la app.
+
+En `supabase/migrations/` van los cambios incrementales, con el mismo
+nombre y marca de tiempo que en el historial de migraciones de Supabase.
+Las migraciones anteriores a agosto de 2026 solo existen en el historial
+remoto; su resultado acumulado está recogido en `schema.sql`.
+
+> El plan gratuito de Supabase **pausa el proyecto tras ~7 días sin
+> actividad** y la app deja de conectarse. Se reactiva desde el panel de
+> Supabase (tarda unos minutos y no se pierden datos).
+
 ## Comandos
 
 - `npm run dev` — servidor de desarrollo
