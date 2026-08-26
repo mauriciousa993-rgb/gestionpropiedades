@@ -7,6 +7,7 @@ const nav = [
   { to: '/propiedades', label: 'Propiedades', icon: '🏠' },
   { to: '/inquilinos', label: 'Inquilinos', icon: '👤' },
   { to: '/pagos', label: 'Pagos', icon: '💶' },
+  { to: '/calendario', label: 'Calendario', icon: '🗓' },
   { to: '/servicios', label: 'Servicios', icon: '🧾' },
   { to: '/gastos', label: 'Gastos', icon: '📉' },
 ]

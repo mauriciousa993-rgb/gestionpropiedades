@@ -110,6 +110,7 @@ export default function Tenants() {
                     {t.phone && <div>📞 {t.phone}</div>}
                     {t.email && <div className="truncate">✉ {t.email}</div>}
                     {t.move_in_date && <div>📅 Desde {formatDate(t.move_in_date)}</div>}
+                    <div>🗓 Paga el día {t.payment_day} de cada mes</div>
                   </div>
                   {t.notes && (
                     <p className="mt-2 line-clamp-2 text-xs text-gray-400">{t.notes}</p>
@@ -183,6 +184,7 @@ function TenantModal({
   const [phone, setPhone] = useState(tenant?.phone ?? '')
   const [email, setEmail] = useState(tenant?.email ?? '')
   const [moveIn, setMoveIn] = useState(tenant?.move_in_date ?? '')
+  const [paymentDay, setPaymentDay] = useState(String(tenant?.payment_day ?? 1))
   const [status, setStatus] = useState<TenantStatus>(tenant?.status ?? 'activo')
   const [notes, setNotes] = useState(tenant?.notes ?? '')
   // valor combinado: "prop:<id>" o "room:<id>" o ""
@@ -232,6 +234,7 @@ function TenantModal({
       phone: phone.trim() || null,
       email: email.trim() || null,
       move_in_date: moveIn || null,
+      payment_day: Math.min(Math.max(Number(paymentDay) || 1, 1), 31),
       status,
       notes: notes.trim() || null,
       ...loc,
@@ -277,8 +280,29 @@ function TenantModal({
         </div>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Fecha de entrada">
-            <Input type="date" value={moveIn} onChange={(e) => setMoveIn(e.target.value)} />
+            <Input
+              type="date"
+              value={moveIn}
+              onChange={(e) => {
+                setMoveIn(e.target.value)
+                // Al fijar la entrada proponemos ese mismo día como día de
+                // pago, que es lo habitual. Se puede cambiar después.
+                if (e.target.value) setPaymentDay(String(Number(e.target.value.slice(8, 10))))
+              }}
+            />
           </Field>
+          <Field label="Día de pago" hint="Día del mes en que le toca pagar">
+            <Input
+              type="number"
+              min={1}
+              max={31}
+              required
+              value={paymentDay}
+              onChange={(e) => setPaymentDay(e.target.value)}
+            />
+          </Field>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
           <Field label="Estado">
             <Select value={status} onChange={(e) => setStatus(e.target.value as TenantStatus)}>
               <option value="activo">Activo</option>

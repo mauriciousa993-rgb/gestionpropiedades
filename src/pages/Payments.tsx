@@ -20,7 +20,13 @@ import {
   listTenants,
   updatePayment,
 } from '../data/api'
-import { currentPeriod, formatDate, formatMoney, formatPeriod } from '../lib/format'
+import {
+  currentPeriod,
+  dueDateFor,
+  formatDate,
+  formatMoney,
+  formatPeriod,
+} from '../lib/format'
 import type { Payment, PaymentStatus, Property, Room, Tenant } from '../lib/types'
 
 function computeStatus(due: number, paid: number): PaymentStatus {
@@ -467,15 +473,6 @@ function CollectModal({
 
 /* ---------- Generar de golpe los cobros de un mes ---------- */
 
-// Vencimiento dentro del mes, recortado al último día si el día elegido no
-// existe (por ejemplo, 31 en febrero).
-function dueDateFor(period: string, day: number): string {
-  const [y, m] = period.split('-').map(Number)
-  const ultimo = new Date(y, m, 0).getDate()
-  const d = Math.min(Math.max(day, 1), ultimo)
-  return `${period}-${String(d).padStart(2, '0')}`
-}
-
 interface DraftRow {
   tenantId: string
   name: string
@@ -483,6 +480,7 @@ interface DraftRow {
   shared: boolean
   amount: string
   include: boolean
+  dueDate: string
 }
 
 function GeneratePaymentsModal({
@@ -502,7 +500,6 @@ function GeneratePaymentsModal({
   onClose: () => void
   onSaved: () => void
 }) {
-  const [dueDay, setDueDay] = useState('5')
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -537,6 +534,7 @@ function GeneratePaymentsModal({
         shared: ocupantes > 1,
         amount: importe > 0 ? String(Math.round(importe * 100) / 100) : '',
         include: importe > 0,
+        dueDate: dueDateFor(period, t.payment_day),
       }
     }),
   )
@@ -552,7 +550,6 @@ function GeneratePaymentsModal({
     e.preventDefault()
     setSaving(true)
     setErr(null)
-    const vence = dueDateFor(period, Number(dueDay) || 1)
     try {
       await createPayments(
         seleccionados.map((r) => {
@@ -562,7 +559,7 @@ function GeneratePaymentsModal({
             property_id: t?.property_id ?? null,
             room_id: t?.room_id ?? null,
             period,
-            due_date: vence,
+            due_date: r.dueDate,
             amount_due: Number(r.amount) || 0,
             amount_paid: 0,
             status: 'pendiente' as PaymentStatus,
@@ -604,16 +601,9 @@ function GeneratePaymentsModal({
       ) : (
         <form id="form-generar" onSubmit={onSubmit} className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <Field label="Día de vencimiento">
-              <Input
-                type="number"
-                min={1}
-                max={31}
-                value={dueDay}
-                onChange={(e) => setDueDay(e.target.value)}
-                className="w-24"
-              />
-            </Field>
+            <p className="text-sm text-gray-500">
+              Cada cobro vence el día de pago del inquilino.
+            </p>
             <div className="text-right text-sm">
               <div className="text-gray-500">Total a generar</div>
               <div className="text-lg font-bold text-ink-900">{formatMoney(total)}</div>
@@ -640,7 +630,7 @@ function GeneratePaymentsModal({
                   <div className="truncate text-sm font-medium text-ink-900">{r.name}</div>
                   <div className="truncate text-xs text-gray-500">
                     {r.place}
-                    {r.shared && ' · compartida'}
+                    {r.shared && ' · compartida'} · vence {formatDate(r.dueDate)}
                   </div>
                 </div>
                 <Input
