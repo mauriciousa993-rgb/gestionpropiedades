@@ -19,8 +19,17 @@ import {
   receiptSignedUrl,
   uploadReceipt,
 } from '../data/api'
-import { currentPeriod, formatDate, formatMoney, formatPeriod } from '../lib/format'
-import type { Expense, ExpenseCategory, Property } from '../lib/types'
+import { currentPeriod, formatDate, formatMoney, formatPeriod, shiftPeriod } from '../lib/format'
+import {
+  EXPENSE_VIEW_LABEL,
+  coverageLabel,
+  expensesInPeriod,
+  monthlyShare,
+  totalInPeriod,
+  type ExpenseView,
+} from '../lib/expenses'
+import { useExpenseView } from '../lib/useExpenseView'
+import type { Expense, ExpenseCategory, ExpenseRecurrence, Property } from '../lib/types'
 
 const CATEGORY: Record<ExpenseCategory, { label: string; icon: string }> = {
   reparacion: { label: 'Reparación', icon: '🔧' },
@@ -40,6 +49,7 @@ export default function Expenses() {
   const [error, setError] = useState<string | null>(null)
   const [period, setPeriod] = useState(currentPeriod())
   const [creating, setCreating] = useState(false)
+  const [view, setView] = useExpenseView()
 
   async function load() {
     try {
@@ -58,22 +68,24 @@ export default function Expenses() {
   }, [])
 
   const propById = useMemo(() => new Map(properties.map((p) => [p.id, p])), [properties])
-  const filtered = useMemo(
-    () => expenses.filter((e) => e.period === period),
-    [expenses, period],
+  // Cada elemento trae el gasto y lo que le toca a este mes segun la vista.
+  const items = useMemo(
+    () => expensesInPeriod(expenses, period, view),
+    [expenses, period, view],
   )
-  const total = useMemo(
-    () => filtered.reduce((s, e) => s + Number(e.amount), 0),
-    [filtered],
-  )
+  const total = useMemo(() => totalInPeriod(expenses, period, view), [expenses, period, view])
   const byProperty = useMemo(() => {
     const map = new Map<string, number>()
-    for (const e of filtered) {
-      const key = e.property_id ?? 'general'
-      map.set(key, (map.get(key) ?? 0) + Number(e.amount))
+    for (const { expense, amount } of items) {
+      const key = expense.property_id ?? 'general'
+      map.set(key, (map.get(key) ?? 0) + amount)
     }
     return [...map.entries()].sort((a, b) => b[1] - a[1])
-  }, [filtered])
+  }, [items])
+  const anualesDelMes = useMemo(
+    () => items.filter(({ expense }) => expense.recurrence === 'anual').length,
+    [items],
+  )
 
   async function onDelete(e: Expense) {
     if (!confirm('¿Eliminar este gasto?')) return
@@ -94,6 +106,7 @@ export default function Expenses() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <ViewToggle value={view} onChange={setView} />
           <input
             type="month"
             value={period}
@@ -103,6 +116,13 @@ export default function Expenses() {
           <Button onClick={() => setCreating(true)}>+ Nuevo gasto</Button>
         </div>
       </div>
+
+      {view === 'prorrateado' && anualesDelMes > 0 && (
+        <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-700">
+          Los gastos anuales aparecen repartidos: cada mes carga solo la parte que le toca.
+          Cambia a «{EXPENSE_VIEW_LABEL.caja}» para ver el mes en que salió el dinero.
+        </p>
+      )}
 
       {/* Resumen del mes */}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -134,7 +154,7 @@ export default function Expenses() {
       </div>
 
       {/* Lista */}
-      {filtered.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState
           icon="🧾"
           title={`Sin gastos en ${formatPeriod(period)}`}
@@ -143,25 +163,46 @@ export default function Expenses() {
         />
       ) : (
         <Card className="divide-y divide-gray-100">
-          {filtered.map((e) => {
+          {items.map(({ expense: e, amount }) => {
             const meta = CATEGORY[e.category]
             const prop = e.property_id ? propById.get(e.property_id) : undefined
+            const esAnual = e.recurrence === 'anual'
             return (
               <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div className="flex items-start gap-3">
                   <span className="text-xl">{meta.icon}</span>
                   <div>
-                    <div className="font-medium text-ink-900">
-                      {meta.label}
-                      {e.description ? ` · ${e.description}` : ''}
+                    <div className="flex flex-wrap items-center gap-2 font-medium text-ink-900">
+                      <span>
+                        {meta.label}
+                        {e.description ? ` · ${e.description}` : ''}
+                      </span>
+                      {esAnual && (
+                        <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                          Anual
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-gray-500">
                       {prop?.name ?? 'General'} · {formatDate(e.expense_date)}
+                      {esAnual && ` · ${coverageLabel(e)}`}
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="font-semibold text-ink-900">{formatMoney(e.amount)}</span>
+                  <div className="text-right">
+                    <div className="font-semibold text-ink-900">{formatMoney(amount)}</div>
+                    {esAnual && view === 'prorrateado' && (
+                      <div className="text-xs text-gray-500">
+                        de {formatMoney(e.amount)} al año
+                      </div>
+                    )}
+                    {esAnual && view === 'caja' && (
+                      <div className="text-xs text-gray-500">
+                        {formatMoney(monthlyShare(e))} al mes
+                      </div>
+                    )}
+                  </div>
                   {e.receipt_url && <ReceiptLink path={e.receipt_url} />}
                   <button
                     onClick={() => onDelete(e)}
@@ -187,6 +228,47 @@ export default function Expenses() {
           }}
         />
       )}
+    </div>
+  )
+}
+
+// 'AAAA-MM' -> 'AAAA-MM-DD' con el último día de ese mes.
+function ultimoDiaDelMes(period: string): string {
+  const [y, m] = period.split('-').map(Number)
+  const dia = new Date(y, m, 0).getDate()
+  return `${period}-${String(dia).padStart(2, '0')}`
+}
+
+function ViewToggle({
+  value,
+  onChange,
+}: {
+  value: ExpenseView
+  onChange: (v: ExpenseView) => void
+}) {
+  const opciones: ExpenseView[] = ['caja', 'prorrateado']
+  return (
+    <div className="inline-flex overflow-hidden rounded-lg border border-gray-300 bg-white">
+      {opciones.map((opcion) => (
+        <button
+          key={opcion}
+          type="button"
+          onClick={() => onChange(opcion)}
+          title={
+            opcion === 'caja'
+              ? 'Cada gasto cae en el mes en que lo pagaste'
+              : 'Los gastos anuales se reparten entre los meses que cubren'
+          }
+          className={
+            'px-3 py-2 text-sm transition ' +
+            (value === opcion
+              ? 'bg-brand-600 font-medium text-white'
+              : 'text-gray-600 hover:bg-gray-50')
+          }
+        >
+          {EXPENSE_VIEW_LABEL[opcion]}
+        </button>
+      ))}
     </div>
   )
 }
@@ -232,9 +314,34 @@ function NewExpenseModal({
   const [file, setFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [recurrence, setRecurrence] = useState<ExpenseRecurrence>('unico')
+  // Por defecto un gasto anual cubre los 12 meses que arrancan en el mes del pago.
+  const [coversFrom, setCoversFrom] = useState(defaultPeriod)
+  const [coversTo, setCoversTo] = useState(shiftPeriod(defaultPeriod, 11))
+
+  const esAnual = recurrence === 'anual'
+  const importe = Number(amount) || 0
+  const mesesCubiertos = useMemo(() => {
+    if (!esAnual) return 1
+    const [ya, ma] = coversFrom.split('-').map(Number)
+    const [yb, mb] = coversTo.split('-').map(Number)
+    if (!ya || !ma || !yb || !mb) return 0
+    return yb * 12 + mb - (ya * 12 + ma) + 1
+  }, [esAnual, coversFrom, coversTo])
+
+  // Si cambia el mes de pago, se recoloca la cobertura para no dejarla descuadrada.
+  function cambiarMes(nuevo: string) {
+    setPeriod(nuevo)
+    setCoversFrom(nuevo)
+    setCoversTo(shiftPeriod(nuevo, 11))
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (esAnual && mesesCubiertos < 1) {
+      setErr('El mes final de la cobertura no puede ser anterior al inicial.')
+      return
+    }
     setSaving(true)
     setErr(null)
     try {
@@ -245,7 +352,11 @@ function NewExpenseModal({
         category,
         period,
         expense_date: date || null,
-        amount: Number(amount) || 0,
+        recurrence,
+        // Se guarda el primer día del mes inicial y el último del mes final.
+        covers_from: esAnual ? `${coversFrom}-01` : null,
+        covers_to: esAnual ? ultimoDiaDelMes(coversTo) : null,
+        amount: importe,
         description: description.trim() || null,
         receipt_url: receiptPath,
       })
@@ -309,19 +420,61 @@ function NewExpenseModal({
             />
           </Field>
         </div>
+        <Field label="¿Cada cuánto se paga?">
+          <Select
+            value={recurrence}
+            onChange={(e) => setRecurrence(e.target.value as ExpenseRecurrence)}
+          >
+            <option value="unico">Puntual (se paga una vez)</option>
+            <option value="anual">Anual (se paga una vez y cubre todo el año)</option>
+          </Select>
+        </Field>
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Mes">
+          <Field label={esAnual ? 'Mes en que se paga' : 'Mes'}>
             <Input
               type="month"
               required
               value={period}
-              onChange={(e) => setPeriod(e.target.value)}
+              onChange={(e) => cambiarMes(e.target.value)}
             />
           </Field>
           <Field label="Fecha del gasto">
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
         </div>
+        {esAnual && (
+          <div className="space-y-3 rounded-lg bg-amber-50 p-3">
+            <p className="text-xs text-amber-800">
+              Indica el periodo que cubre el pago. El gasto se guarda una sola vez; en los
+              informes podrás verlo entero en el mes que lo pagaste o repartido entre estos meses.
+            </p>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Cubre desde">
+                <Input
+                  type="month"
+                  required
+                  value={coversFrom}
+                  onChange={(e) => setCoversFrom(e.target.value)}
+                />
+              </Field>
+              <Field label="Cubre hasta">
+                <Input
+                  type="month"
+                  required
+                  value={coversTo}
+                  onChange={(e) => setCoversTo(e.target.value)}
+                />
+              </Field>
+            </div>
+            <p className="text-sm font-medium text-amber-900">
+              {mesesCubiertos > 0
+                ? `${mesesCubiertos} ${mesesCubiertos === 1 ? 'mes' : 'meses'} · ${formatMoney(
+                    importe / mesesCubiertos,
+                  )} al mes`
+                : 'El mes final no puede ser anterior al inicial.'}
+            </p>
+          </div>
+        )}
         <Field label="Descripción (opcional)">
           <Textarea
             value={description}

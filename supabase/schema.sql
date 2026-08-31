@@ -124,12 +124,21 @@ create table if not exists public.expenses (
   category     text not null default 'otro'
                check (category in ('reparacion', 'suministros', 'impuestos', 'seguro',
                                    'comunidad', 'limpieza', 'hipoteca', 'otro')),
-  period       text,                       -- 'AAAA-MM'
+  period       text,                       -- 'AAAA-MM' en que se paga
   expense_date date,
+  -- 'anual' = se paga una vez al año y cubre el rango covers_from..covers_to.
+  recurrence   text not null default 'unico'
+               check (recurrence in ('unico', 'anual')),
+  covers_from  date,
+  covers_to    date,
   amount       numeric(10, 2) not null default 0,
   description  text,
   receipt_url  text,
-  created_at   timestamptz not null default now()
+  created_at   timestamptz not null default now(),
+  constraint expenses_cobertura_valida check (
+    recurrence <> 'anual'
+    or (covers_from is not null and covers_to is not null and covers_to >= covers_from)
+  )
 );
 
 -- =====================================================================
