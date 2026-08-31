@@ -96,6 +96,9 @@ export type ExpenseCategory =
   | 'hipoteca'
   | 'otro'
 
+// 'unico' se paga y se acaba; 'anual' se paga una vez pero cubre varios meses.
+export type ExpenseRecurrence = 'unico' | 'anual'
+
 export interface Expense {
   id: string
   owner_id: string
@@ -103,6 +106,10 @@ export interface Expense {
   category: ExpenseCategory
   period: string | null
   expense_date: string | null
+  recurrence: ExpenseRecurrence
+  // Primer y último día del periodo que cubre un gasto anual.
+  covers_from: string | null
+  covers_to: string | null
   amount: number
   description: string | null
   receipt_url: string | null

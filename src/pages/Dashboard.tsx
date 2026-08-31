@@ -9,6 +9,8 @@ import {
   listTenants,
 } from '../data/api'
 import { currentPeriod, formatDate, formatMoney, formatPeriod } from '../lib/format'
+import { EXPENSE_VIEW_LABEL, totalInPeriod } from '../lib/expenses'
+import { useExpenseView } from '../lib/useExpenseView'
 import { portfolioIncome } from '../lib/income'
 import type { Expense, Payment, Property, Room, Tenant } from '../lib/types'
 
@@ -48,6 +50,7 @@ export default function Dashboard() {
   }, [])
 
   const period = currentPeriod()
+  const [view] = useExpenseView()
   const tenantsById = useMemo(
     () => new Map(tenants.map((t) => [t.id, t])),
     [tenants],
@@ -60,9 +63,7 @@ export default function Dashboard() {
       (s, p) => s + Math.max(0, Number(p.amount_due) - Number(p.amount_paid)),
       0,
     )
-    const gastos = expenses
-      .filter((e) => e.period === period)
-      .reduce((s, e) => s + Number(e.amount), 0)
+    const gastos = totalInPeriod(expenses, period, view)
     const beneficio = cobrado - gastos
     const activos = tenants.filter((t) => t.status === 'activo').length
     // Lo que deberia entrar al mes si todo estuviera alquilado, y lo que
@@ -93,6 +94,7 @@ export default function Dashboard() {
       {
         label: 'Gastos del mes',
         value: formatMoney(gastos),
+        sub: EXPENSE_VIEW_LABEL[view],
         tone: 'red',
       },
       {
@@ -116,7 +118,7 @@ export default function Dashboard() {
         tone: 'ink',
       },
     ]
-  }, [payments, expenses, tenants, properties, rooms, period])
+  }, [payments, expenses, tenants, properties, rooms, period, view])
 
   const pendientes = useMemo(
     () =>
@@ -146,6 +148,7 @@ export default function Dashboard() {
               {s.label}
             </div>
             <div className={'mt-2 text-2xl font-bold ' + toneClass(s.tone)}>{s.value}</div>
+            {s.sub && <div className="mt-1 text-xs text-gray-400">{s.sub}</div>}
           </Card>
         ))}
       </div>
